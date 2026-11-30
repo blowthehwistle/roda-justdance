@@ -68,6 +68,21 @@ html, body {
   color: var(--red);
   border: 1px solid var(--red);
 }
+.btn-link-video {
+  background: transparent;
+  color: var(--gold);
+  border: 1px solid var(--gold);
+}
+.btn-link-video:hover { background: rgba(255,215,0,0.1); }
+.no-audio-badge {
+  font-size: 0.7rem;
+  color: var(--gold);
+  border: 1px solid var(--gold);
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
 .btn-test {
   background: transparent;
   color: var(--accent2);

@@ -86,6 +86,7 @@ export async function getRoutineList() {
         duration:   r.duration,
         frameCount: r.frameCount,
         createdAt:  r.createdAt,
+        audioReady: r.audioReady ?? true, // 기존 루틴은 true로 간주
       }));
       resolve(list);
     };
@@ -122,50 +123,29 @@ export async function updateRoutineDifficulty(id, difficulty) {
   });
 }
 
-// 모든 루틴을 JSON 직렬화 가능한 객체로 반환 (영상은 base64)
-export async function exportAllRoutines(onProgress) {
+// 루틴별 포즈 데이터만 내보내기 (영상 제외 — 별도 다운로드)
+export async function exportRoutinePoses(routineId) {
   await openDB();
-  const list = await getRoutineList();
-  const routines = [];
-  for (let i = 0; i < list.length; i++) {
-    const r = await getRoutine(list[i].id);
-    const blob = await getAudio(list[i].id);
-    let audioData = null;
-    if (blob) {
-      audioData = await new Promise(resolve => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.readAsDataURL(blob);
-      });
-    }
-    const { id: _id, ...rest } = r;
-    routines.push({ ...rest, audioData });
-    onProgress?.(i + 1, list.length);
-  }
-  return { version: 1, exportedAt: new Date().toISOString(), routines };
+  const r = await getRoutine(routineId);
+  if (!r) throw new Error('루틴을 찾을 수 없습니다');
+  const { id: _id, ...rest } = r;
+  return { version: 2, routine: rest };
 }
 
-// JSON 객체에서 루틴 복원
-export async function importRoutines(data, onProgress) {
-  if (!data?.routines) throw new Error('올바른 루틴 파일이 아닙니다');
-  await openDB();
-  const results = [];
-  for (let i = 0; i < data.routines.length; i++) {
-    const r = data.routines[i];
-    const id = await saveRoutine({
-      name: r.name, difficulty: r.difficulty,
-      duration: r.duration, poses: r.poses,
-      srcWidth: r.srcWidth, srcHeight: r.srcHeight,
-    });
-    if (r.audioData) {
-      const res = await fetch(r.audioData);
-      const blob = await res.blob();
-      await saveRoutineAudio(id, blob);
-    }
-    results.push(r.name);
-    onProgress?.(i + 1, data.routines.length);
-  }
-  return results;
+// 루틴 영상 blob 직접 반환 (URL.createObjectURL로 다운로드)
+export async function getAudioBlob(routineId) {
+  return getAudio(routineId);
+}
+
+// 포즈 JSON에서 루틴 복원 (영상 없이)
+export async function importRoutineFromJson(data) {
+  if (!data?.routine) throw new Error('올바른 루틴 파일이 아닙니다 (.rjd)');
+  const r = data.routine;
+  return saveRoutine({
+    name: r.name, difficulty: r.difficulty,
+    duration: r.duration, poses: r.poses,
+    srcWidth: r.srcWidth, srcHeight: r.srcHeight,
+  });
 }
 
 export async function deleteRoutine(id) {

@@ -2,7 +2,7 @@ import PoseDetector from './PoseDetector.js';
 import GameEngine from './GameEngine.js';
 import GameRenderer from './GameRenderer.js';
 import { scaleKpsToCanvas } from './PoseMath.js';
-import { saveRoutine, saveRoutineAudio, getRoutineList, getRoutine, getAudio, deleteRoutine, updateRoutineDifficulty, exportAllRoutines, importRoutines } from './db.js';
+import { saveRoutine, saveRoutineAudio, getRoutineList, getRoutine, getAudio, deleteRoutine, updateRoutineDifficulty, exportRoutinePoses, importRoutineFromJson } from './db.js';
 
 const $ = id => document.getElementById(id);
 const formatTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -128,24 +128,32 @@ class App {
       if (e.target === $('modal-routines')) $('modal-routines').classList.add('hidden');
     });
 
-    // 내보내기
+    // 내보내기: 루틴별 포즈(.rjd) + 영상(.mp4) 순차 다운로드 (base64 없음)
     $('btn-export-routines').addEventListener('click', async () => {
       const list = await getRoutineList();
       if (list.length === 0) { alert('내보낼 루틴이 없습니다.'); return; }
       $('btn-export-routines').textContent = '📤 내보내는 중...';
       $('btn-export-routines').setAttribute('disabled', '');
       try {
-        const data = await exportAllRoutines((done, total) => {
-          this._showToast(`내보내기 중... ${done}/${total}`);
-        });
-        const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
-        const url  = URL.createObjectURL(blob);
-        const a    = document.createElement('a');
-        a.href     = url;
-        a.download = `roda-routines-${new Date().toISOString().slice(0,10)}.rjd`;
-        a.click();
-        URL.revokeObjectURL(url);
-        this._showToast(`✓ ${list.length}개 루틴 내보내기 완료!`, 3000);
+        for (let i = 0; i < list.length; i++) {
+          const r = list[i];
+          this._showToast(`내보내기 ${i + 1}/${list.length}: ${r.name}`);
+
+          // 1. 포즈 JSON 다운로드 (가볍고 빠름)
+          const posesData = await exportRoutinePoses(r.id);
+          const jsonBlob  = new Blob([JSON.stringify(posesData)], { type: 'application/json' });
+          this._download(jsonBlob, `${r.name}.rjd`);
+
+          // 2. 영상 blob 직접 다운로드 (base64 변환 없음)
+          const videoBlob = await getAudio(r.id);
+          if (videoBlob) {
+            await new Promise(r => setTimeout(r, 300)); // 연속 다운로드 간격
+            this._download(videoBlob, `${r.name}-video.mp4`);
+          }
+
+          await new Promise(r => setTimeout(r, 400));
+        }
+        this._showToast(`✓ ${list.length}개 루틴 내보내기 완료!`, 4000);
       } catch (err) {
         alert('내보내기 오류: ' + err.message);
       } finally {
@@ -154,24 +162,26 @@ class App {
       }
     });
 
-    // 가져오기
+    // 가져오기: .rjd 파일 선택 → 루틴 생성, 영상은 별도 연결
     $('btn-import-routines').addEventListener('click', () => {
       $('input-import-file').click();
     });
     $('input-import-file').addEventListener('change', async e => {
-      const file = e.target.files[0];
-      if (!file) return;
+      const files = Array.from(e.target.files);
+      if (!files.length) return;
       e.target.value = '';
       $('btn-import-routines').textContent = '📥 가져오는 중...';
       $('btn-import-routines').setAttribute('disabled', '');
       try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-        const names = await importRoutines(data, (done, total) => {
-          this._showToast(`가져오기 중... ${done}/${total}`);
-        });
+        let count = 0;
+        for (const file of files) {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          await importRoutineFromJson(data);
+          count++;
+        }
         await this.refreshHomeScreen();
-        this._showToast(`✓ ${names.length}개 루틴 가져오기 완료!`, 3000);
+        this._showToast(`✓ ${count}개 루틴 가져오기 완료! 영상은 루틴 카드에서 연결하세요.`, 5000);
       } catch (err) {
         alert('가져오기 오류: ' + err.message);
       } finally {
@@ -195,6 +205,13 @@ class App {
         this.showDifficultyScreen(btn.dataset.diff);
       });
     });
+  }
+
+  _download(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a   = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   _showToast(msg, duration = 4000) {
@@ -238,13 +255,15 @@ class App {
       const diff = r.difficulty || '중';
       const card = document.createElement('div');
       card.className = 'routine-card';
+      const noAudio = r.audioReady === false;
       card.innerHTML = `
-        <div class="routine-icon">✝</div>
+        <div class="routine-icon">${noAudio ? '⚠️' : '✝'}</div>
         <div class="routine-info">
-          <div class="routine-name">${r.name}</div>
+          <div class="routine-name">${r.name}${noAudio ? ' <span class="no-audio-badge">영상 없음</span>' : ''}</div>
           <div class="routine-meta">${formatTime(r.duration)} · ${new Date(r.createdAt).toLocaleDateString('ko-KR')}</div>
         </div>
         <div class="routine-actions">
+          ${noAudio ? `<button class="btn btn-link-video btn-sm" data-link="${r.id}">📎 영상 연결</button>` : ''}
           <button class="btn btn-sm diff-edit-btn diff-edit-${DIFF_STYLE[diff]}"
             data-id="${r.id}" data-diff="${diff}" title="클릭해서 난이도 변경">
             ${DIFF_LABEL[diff]}
@@ -254,6 +273,26 @@ class App {
         </div>`;
       container.appendChild(card);
     }
+    container.querySelectorAll('[data-link]').forEach(btn => {
+      btn.addEventListener('click', async e => {
+        e.stopPropagation();
+        const id = parseInt(btn.dataset.link);
+        const input = document.createElement('input');
+        input.type = 'file'; input.accept = 'video/*';
+        input.onchange = async () => {
+          const file = input.files[0];
+          if (!file) return;
+          btn.textContent = '저장 중...';
+          btn.setAttribute('disabled', '');
+          this._showToast('영상 연결 중...');
+          await saveRoutineAudio(id, file);
+          this._showToast('✓ 영상 연결 완료!', 3000);
+          await this.refreshHomeScreen();
+        };
+        input.click();
+      });
+    });
+
     container.querySelectorAll('.diff-edit-btn').forEach(btn => {
       btn.addEventListener('click', async e => {
         e.stopPropagation();
