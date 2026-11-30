@@ -892,10 +892,12 @@ html, body {
   from { transform: translateY(100%); opacity: 0; }
   to   { transform: translateY(0);    opacity: 1; }
 }
+.modal-header-actions { display: flex; gap: 6px; align-items: center; }
 .modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 16px 20px 12px;
   border-bottom: 1px solid #222244;
   flex-shrink: 0;

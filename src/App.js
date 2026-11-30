@@ -2,7 +2,7 @@ import PoseDetector from './PoseDetector.js';
 import GameEngine from './GameEngine.js';
 import GameRenderer from './GameRenderer.js';
 import { scaleKpsToCanvas } from './PoseMath.js';
-import { saveRoutine, saveRoutineAudio, getRoutineList, getRoutine, getAudio, deleteRoutine, updateRoutineDifficulty } from './db.js';
+import { saveRoutine, saveRoutineAudio, getRoutineList, getRoutine, getAudio, deleteRoutine, updateRoutineDifficulty, exportAllRoutines, importRoutines } from './db.js';
 
 const $ = id => document.getElementById(id);
 const formatTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -126,6 +126,58 @@ class App {
     });
     $('modal-routines').addEventListener('click', e => {
       if (e.target === $('modal-routines')) $('modal-routines').classList.add('hidden');
+    });
+
+    // 내보내기
+    $('btn-export-routines').addEventListener('click', async () => {
+      const list = await getRoutineList();
+      if (list.length === 0) { alert('내보낼 루틴이 없습니다.'); return; }
+      $('btn-export-routines').textContent = '📤 내보내는 중...';
+      $('btn-export-routines').setAttribute('disabled', '');
+      try {
+        const data = await exportAllRoutines((done, total) => {
+          this._showToast(`내보내기 중... ${done}/${total}`);
+        });
+        const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+        const url  = URL.createObjectURL(blob);
+        const a    = document.createElement('a');
+        a.href     = url;
+        a.download = `roda-routines-${new Date().toISOString().slice(0,10)}.rjd`;
+        a.click();
+        URL.revokeObjectURL(url);
+        this._showToast(`✓ ${list.length}개 루틴 내보내기 완료!`, 3000);
+      } catch (err) {
+        alert('내보내기 오류: ' + err.message);
+      } finally {
+        $('btn-export-routines').textContent = '📤 내보내기';
+        $('btn-export-routines').removeAttribute('disabled');
+      }
+    });
+
+    // 가져오기
+    $('btn-import-routines').addEventListener('click', () => {
+      $('input-import-file').click();
+    });
+    $('input-import-file').addEventListener('change', async e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.value = '';
+      $('btn-import-routines').textContent = '📥 가져오는 중...';
+      $('btn-import-routines').setAttribute('disabled', '');
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        const names = await importRoutines(data, (done, total) => {
+          this._showToast(`가져오기 중... ${done}/${total}`);
+        });
+        await this.refreshHomeScreen();
+        this._showToast(`✓ ${names.length}개 루틴 가져오기 완료!`, 3000);
+      } catch (err) {
+        alert('가져오기 오류: ' + err.message);
+      } finally {
+        $('btn-import-routines').textContent = '📥 가져오기';
+        $('btn-import-routines').removeAttribute('disabled');
+      }
     });
 
     // 모드 토글

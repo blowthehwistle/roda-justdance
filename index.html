@@ -69,8 +69,13 @@
   <div class="modal-sheet">
     <div class="modal-header">
       <h3>루틴 관리</h3>
-      <button id="btn-close-routines" class="btn btn-ghost btn-sm">✕ 닫기</button>
+      <div class="modal-header-actions">
+        <button id="btn-import-routines" class="btn btn-ghost btn-sm">📥 가져오기</button>
+        <button id="btn-export-routines" class="btn btn-ghost btn-sm">📤 내보내기</button>
+        <button id="btn-close-routines" class="btn btn-ghost btn-sm">✕ 닫기</button>
+      </div>
     </div>
+    <input id="input-import-file" type="file" accept=".rjd,.json" hidden>
     <div id="routine-list" class="routine-list">
       <div class="no-routines"><p>등록된 루틴이 없습니다</p></div>
     </div>

@@ -122,6 +122,52 @@ export async function updateRoutineDifficulty(id, difficulty) {
   });
 }
 
+// 모든 루틴을 JSON 직렬화 가능한 객체로 반환 (영상은 base64)
+export async function exportAllRoutines(onProgress) {
+  await openDB();
+  const list = await getRoutineList();
+  const routines = [];
+  for (let i = 0; i < list.length; i++) {
+    const r = await getRoutine(list[i].id);
+    const blob = await getAudio(list[i].id);
+    let audioData = null;
+    if (blob) {
+      audioData = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsDataURL(blob);
+      });
+    }
+    const { id: _id, ...rest } = r;
+    routines.push({ ...rest, audioData });
+    onProgress?.(i + 1, list.length);
+  }
+  return { version: 1, exportedAt: new Date().toISOString(), routines };
+}
+
+// JSON 객체에서 루틴 복원
+export async function importRoutines(data, onProgress) {
+  if (!data?.routines) throw new Error('올바른 루틴 파일이 아닙니다');
+  await openDB();
+  const results = [];
+  for (let i = 0; i < data.routines.length; i++) {
+    const r = data.routines[i];
+    const id = await saveRoutine({
+      name: r.name, difficulty: r.difficulty,
+      duration: r.duration, poses: r.poses,
+      srcWidth: r.srcWidth, srcHeight: r.srcHeight,
+    });
+    if (r.audioData) {
+      const res = await fetch(r.audioData);
+      const blob = await res.blob();
+      await saveRoutineAudio(id, blob);
+    }
+    results.push(r.name);
+    onProgress?.(i + 1, data.routines.length);
+  }
+  return results;
+}
+
 export async function deleteRoutine(id) {
   await openDB();
   await txOp('routines',   'readwrite', (store, resolve) => {
