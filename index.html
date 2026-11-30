@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>성가 저스트댄스</title>
+  <link rel="stylesheet" href="styles/main.css">
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js"></script>
+</head>
+<body>
+
+<!-- ==================== LOADING ==================== -->
+<div id="screen-loading" class="screen active">
+  <div class="loading-box">
+    <div class="loading-cross">✝</div>
+    <h1>성가 저스트댄스</h1>
+    <div class="loading-bar"><div id="loading-fill"></div></div>
+    <p id="loading-msg">AI 모델 불러오는 중...</p>
+  </div>
+</div>
+
+<!-- ==================== HOME ==================== -->
+<div id="screen-home" class="screen">
+  <header class="home-header">
+    <span class="cross-icon">✝</span>
+    <h1>성가 저스트댄스</h1>
+  </header>
+
+  <div class="home-body">
+    <!-- 1인 / 2인 모드 선택 -->
+    <div class="mode-toggle">
+      <button class="mode-btn mode-active" data-mode="1p">👤 1인</button>
+      <button class="mode-btn" data-mode="2p">👥 2인 대전</button>
+    </div>
+
+    <!-- 난이도 선택 (메인 액션) -->
+    <p class="home-play-label">난이도를 선택하고 시작!</p>
+    <div class="home-diff-cards">
+      <button class="hdc hdc-easy" data-diff="하">
+        <span class="hdc-emoji">😊</span>
+        <span class="hdc-name">하</span>
+        <span class="hdc-desc">쉬움</span>
+        <span id="home-count-하" class="hdc-count">–</span>
+      </button>
+      <button class="hdc hdc-mid" data-diff="중">
+        <span class="hdc-emoji">🎵</span>
+        <span class="hdc-name">중</span>
+        <span class="hdc-desc">보통</span>
+        <span id="home-count-중" class="hdc-count">–</span>
+      </button>
+      <button class="hdc hdc-hard" data-diff="상">
+        <span class="hdc-emoji">🔥</span>
+        <span class="hdc-name">상</span>
+        <span class="hdc-desc">어려움</span>
+        <span id="home-count-상" class="hdc-count">–</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="home-footer">
+    <button id="btn-add-routine" class="btn btn-primary">+ 새 루틴 추가</button>
+    <button id="btn-open-routines" class="btn btn-ghost btn-sm">루틴 관리</button>
+  </div>
+</div>
+
+<!-- ==================== ROUTINE MANAGE MODAL ==================== -->
+<div id="modal-routines" class="modal-overlay hidden">
+  <div class="modal-sheet">
+    <div class="modal-header">
+      <h3>루틴 관리</h3>
+      <button id="btn-close-routines" class="btn btn-ghost btn-sm">✕ 닫기</button>
+    </div>
+    <div id="routine-list" class="routine-list">
+      <div class="no-routines"><p>등록된 루틴이 없습니다</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== EDITOR ==================== -->
+<div id="screen-editor" class="screen">
+  <header class="editor-header">
+    <button id="btn-editor-back" class="btn btn-ghost">← 뒤로</button>
+    <h2 id="editor-title">새 루틴 만들기</h2>
+    <div></div>
+  </header>
+
+  <!-- Step 1: 기본 정보 -->
+  <div id="step-info" class="editor-step active">
+    <h3 class="step-title">루틴 이름</h3>
+    <input id="input-routine-name" type="text" class="text-input" placeholder="예) 주기도문 찬양">
+    <h3 class="step-title" style="margin-top:16px">난이도 태그</h3>
+    <p class="step-desc">이 루틴의 난이도를 선택하세요</p>
+    <div id="editor-diff-btns" class="editor-diff-btns">
+      <button class="editor-diff-btn edb-easy" data-ediff="하">😊 하 · 쉬움</button>
+      <button class="editor-diff-btn edb-mid"  data-ediff="중">🎵 중 · 보통</button>
+      <button class="editor-diff-btn edb-hard" data-ediff="상">🔥 상 · 어려움</button>
+    </div>
+    <div class="step-nav">
+      <button id="btn-step-to-video" class="btn btn-primary" disabled>다음 →</button>
+    </div>
+  </div>
+
+  <!-- Step 2: 영상 업로드 -->
+  <div id="step-video" class="editor-step">
+    <h3 class="step-title">동작 기준 영상</h3>
+    <p class="step-desc">선생님이 동작을 보여주는 영상을 업로드하세요.<br>영상의 음악이 게임에서 그대로 재생됩니다.</p>
+    <div id="drop-video" class="drop-zone">
+      <div class="drop-icon">🎬</div>
+      <p>영상 파일을 드래그하거나 클릭하세요</p>
+      <p class="hint">MP4, MOV, WebM 지원</p>
+      <input id="input-video" type="file" accept="video/*" hidden>
+    </div>
+    <div id="video-preview-wrap" class="preview-wrap hidden">
+      <video id="preview-video" controls playsinline></video>
+      <p id="video-info" class="file-info"></p>
+    </div>
+    <div class="step-nav">
+      <button id="btn-step-to-process" class="btn btn-primary" disabled>다음 →</button>
+    </div>
+  </div>
+
+  <!-- Step 4: 포즈 추출 -->
+  <div id="step-process" class="editor-step">
+    <h3 class="step-title">동작 분석 중...</h3>
+    <p class="step-desc">영상에서 동작 데이터를 추출합니다. 영상 길이에 따라 시간이 걸릴 수 있어요.</p>
+    <div class="process-area">
+      <canvas id="process-canvas" width="320" height="240"></canvas>
+      <div class="process-progress">
+        <div class="progress-bar"><div id="process-fill"></div></div>
+        <p id="process-msg">준비 중...</p>
+      </div>
+    </div>
+    <div class="step-nav">
+      <button id="btn-start-process" class="btn btn-primary">분석 시작</button>
+    </div>
+  </div>
+
+  <!-- Step 5: 완료 -->
+  <div id="step-done" class="editor-step">
+    <div class="done-icon">✓</div>
+    <h3 class="step-title">루틴 생성 완료!</h3>
+    <p id="done-summary" class="step-desc"></p>
+    <div class="step-nav">
+      <button id="btn-save-routine" class="btn btn-primary">저장하고 홈으로</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== DIFFICULTY ==================== -->
+<div id="screen-difficulty" class="screen">
+  <div class="diff-wrap">
+    <p id="slot-diff-badge" class="slot-diff-badge"></p>
+    <h2 class="diff-heading">루틴 선택 중</h2>
+    <div id="slot-machine" class="slot-machine">
+      <div id="slot-viewport" class="slot-viewport">
+        <div class="slot-center-highlight"></div>
+        <div id="slot-reel" class="slot-reel"></div>
+      </div>
+      <p id="slot-status" class="slot-status"></p>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== CAMERA SELECT (2P) ==================== -->
+<div id="screen-camera-select" class="screen">
+  <div class="cam-select-box">
+    <h2 class="cam-select-title">📷 2인 카메라 설정</h2>
+    <p class="cam-hint">💡 iPhone을 Mac에 연결하면 Continuity Camera로 자동 인식돼요</p>
+    <div class="cam-select-row">
+      <div class="cam-select-player csp-p1">
+        <div class="csp-label">1P 카메라</div>
+        <select id="select-cam-p1" class="cam-select-input"></select>
+      </div>
+      <div class="cam-select-player csp-p2">
+        <div class="csp-label">2P 카메라</div>
+        <select id="select-cam-p2" class="cam-select-input"></select>
+      </div>
+    </div>
+    <div class="cam-select-btns">
+      <button id="btn-cam-back" class="btn btn-ghost">← 뒤로</button>
+      <button id="btn-cam-confirm" class="btn btn-primary">시작 →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== COUNTDOWN ==================== -->
+<div id="screen-countdown" class="screen">
+  <div id="countdown-display" class="countdown-display">3</div>
+  <div class="countdown-title" id="countdown-song-name"></div>
+</div>
+
+<!-- ==================== GAME ==================== -->
+<div id="screen-game" class="screen">
+  <!-- HUD Top -->
+  <div class="game-hud-top">
+    <div class="hud-left">
+      <button id="btn-game-quit" class="btn btn-ghost btn-sm">✕ 그만두기</button>
+      <!-- 2P 모드: 1P 점수 -->
+      <div id="p1-hud" class="player-hud p1-hud hidden">
+        <span class="ph-label">1P</span>
+        <span id="game-p1-score" class="ph-score">0</span>
+        <span id="game-p1-combo" class="ph-combo hidden">x1</span>
+      </div>
+    </div>
+    <div class="hud-center" id="hud-center">
+      <span id="game-song-name" class="song-name-hud"></span>
+    </div>
+    <div class="hud-right" id="hud-right">
+      <!-- 2P 모드: 2P 점수 -->
+      <div id="p2-hud" class="player-hud p2-hud hidden">
+        <span class="ph-label">2P</span>
+        <span id="game-p2-score" class="ph-score">0</span>
+        <span id="game-p2-combo" class="ph-combo hidden">x1</span>
+      </div>
+      <span id="game-diff-badge" class="diff-badge"></span>
+      <!-- 1P 모드: 기존 점수 -->
+      <div id="score-1p" class="score-display">
+        <span class="score-label">SCORE</span>
+        <span id="game-score" class="score-value">0</span>
+      </div>
+      <div class="combo-display">
+        <span id="game-combo" class="combo-value hidden">x1</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Game Area -->
+  <div class="game-main" id="game-main">
+    <!-- 1P: [ref | player]  /  2P: [p1 | ref | p2] — CSS order로 전환 -->
+    <div class="game-panel" id="panel-p1">
+      <div class="canvas-label" id="label-p1">나의 동작</div>
+      <canvas id="canvas-player"></canvas>
+      <video id="player-video" autoplay playsinline muted hidden></video>
+    </div>
+    <div class="game-panel" id="panel-ref">
+      <div class="canvas-label">따라하세요</div>
+      <canvas id="canvas-ref"></canvas>
+    </div>
+    <div class="game-panel hidden" id="panel-p2">
+      <div class="canvas-label">2P</div>
+      <canvas id="canvas-p2"></canvas>
+      <video id="player-video-2" autoplay playsinline muted hidden></video>
+    </div>
+    <!-- Feedback overlays -->
+    <div id="feedback-overlay" class="feedback-overlay"></div>
+    <div id="feedback-p2-overlay" class="feedback-overlay feedback-p2 hidden"></div>
+  </div>
+
+  <!-- HUD Bottom -->
+  <div class="game-hud-bottom">
+    <div class="progress-wrap">
+      <span id="time-current">0:00</span>
+      <div class="progress-bar">
+        <div id="game-progress-fill"></div>
+      </div>
+      <span id="time-total">0:00</span>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== RESULTS ==================== -->
+<div id="screen-results" class="screen">
+  <div class="results-box">
+    <div class="results-cross">✝</div>
+    <h2 id="results-song-name" class="results-song"></h2>
+
+    <!-- 1P 결과 (기본) -->
+    <div id="results-1p">
+      <div id="results-stars" class="stars-display"></div>
+      <div class="results-score-wrap">
+        <span class="results-label">최종 점수</span>
+        <span id="results-score" class="results-score">0</span>
+      </div>
+      <div id="results-breakdown" class="results-breakdown"></div>
+    </div>
+
+    <!-- 2P 결과 -->
+    <div id="results-2p" class="results-2p hidden">
+      <div class="r2p-player r2p-p1">
+        <div class="r2p-label">1P</div>
+        <div id="r2p-p1-stars" class="r2p-stars"></div>
+        <div id="r2p-p1-score" class="r2p-score">0</div>
+        <div id="r2p-p1-combo" class="r2p-combo"></div>
+      </div>
+      <div id="r2p-vs" class="r2p-vs">VS</div>
+      <div class="r2p-player r2p-p2">
+        <div class="r2p-label">2P</div>
+        <div id="r2p-p2-stars" class="r2p-stars"></div>
+        <div id="r2p-p2-score" class="r2p-score">0</div>
+        <div id="r2p-p2-combo" class="r2p-combo"></div>
+      </div>
+    </div>
+
+    <div class="results-buttons">
+      <button id="btn-retry" class="btn btn-primary">다시 하기</button>
+      <button id="btn-home" class="btn btn-ghost">홈으로</button>
+    </div>
+  </div>
+</div>
+
+<!-- Hidden audio for game -->
+<audio id="game-audio" preload="auto"></audio>
+
+<script type="module" src="src/App.js"></script>
+</body>
+</html>
