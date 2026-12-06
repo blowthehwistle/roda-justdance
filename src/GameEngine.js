@@ -83,32 +83,40 @@ export default class GameEngine {
   }
 
   // deviceId: 특정 카메라 지정 (undefined = 기본 카메라)
-  async startWebcam(deviceId) {
+  async _startCam(constraints, videoElId, streamKey) {
     try {
-      const constraints = { video: deviceId
-        ? { deviceId: { exact: deviceId }, width: 640, height: 480 }
-        : { facingMode: 'user', width: 640, height: 480 },
-        audio: false };
-      this._webcamStream = await navigator.mediaDevices.getUserMedia(constraints);
-      this.playerVideoEl = document.getElementById('player-video');
-      this.playerVideoEl.srcObject = this._webcamStream;
-      await this.playerVideoEl.play();
-      return true;
-    } catch { return false; }
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      this[streamKey] = stream;
+      const el = document.getElementById(videoElId);
+      el.srcObject = stream;
+      await el.play();
+      // 첫 프레임이 올 때까지 대기 (최대 3초)
+      if (el.readyState < 2) {
+        await Promise.race([
+          new Promise(r => { el.onloadeddata = r; }),
+          new Promise(r => setTimeout(r, 3000)),
+        ]);
+      }
+      return el;
+    } catch { return null; }
+  }
+
+  async startWebcam(deviceId) {
+    const constraints = { video: deviceId
+      ? { deviceId: { exact: deviceId }, width: 640, height: 480 }
+      : { facingMode: 'user', width: 640, height: 480 },
+      audio: false };
+    this.playerVideoEl = await this._startCam(constraints, 'player-video', '_webcamStream');
+    return !!this.playerVideoEl;
   }
 
   async startWebcamP2(deviceId) {
-    try {
-      const constraints = { video: deviceId
-        ? { deviceId: { exact: deviceId }, width: 640, height: 480 }
-        : { facingMode: 'user', width: 640, height: 480 },
-        audio: false };
-      this._webcamStream2 = await navigator.mediaDevices.getUserMedia(constraints);
-      this.p2VideoEl = document.getElementById('player-video-2');
-      this.p2VideoEl.srcObject = this._webcamStream2;
-      await this.p2VideoEl.play();
-      return true;
-    } catch { return false; }
+    const constraints = { video: deviceId
+      ? { deviceId: { exact: deviceId }, width: 640, height: 480 }
+      : { facingMode: 'user', width: 640, height: 480 },
+      audio: false };
+    this.p2VideoEl = await this._startCam(constraints, 'player-video-2', '_webcamStream2');
+    return !!this.p2VideoEl;
   }
 
   stopWebcam() {
