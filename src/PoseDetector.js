@@ -1,8 +1,16 @@
 export default class PoseDetector {
   constructor() {
     this.detector = null;
+    this.detector2 = null; // P2 전용 — 동시 호출 충돌 방지
     this.detectorMulti = null;
     this.ready = false;
+  }
+
+  async _createSingle() {
+    return poseDetection.createDetector(
+      poseDetection.SupportedModels.MoveNet,
+      { modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING, enableSmoothing: true }
+    );
   }
 
   async init(onProgress) {
@@ -10,10 +18,7 @@ export default class PoseDetector {
       await tf.setBackend('webgl');
       await tf.ready();
       onProgress?.(0.4);
-      this.detector = await poseDetection.createDetector(
-        poseDetection.SupportedModels.MoveNet,
-        { modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING, enableSmoothing: true }
-      );
+      this.detector = await this._createSingle();
       onProgress?.(1.0);
       this.ready = true;
     } catch {
@@ -28,7 +33,13 @@ export default class PoseDetector {
     }
   }
 
-  // MULTIPOSE 모델 지연 로드 (2인 모드에서만 사용)
+  // P2 전용 detector 지연 초기화 (2P 듀얼캠 모드에서만 사용)
+  async initDetector2() {
+    if (this.detector2) return;
+    this.detector2 = await this._createSingle();
+  }
+
+  // MULTIPOSE 모델 지연 로드 (단일 카메라 2인 모드)
   async initMulti() {
     if (this.detectorMulti) return;
     this.detectorMulti = await poseDetection.createDetector(
@@ -41,6 +52,14 @@ export default class PoseDetector {
     if (!this.detector) return null;
     try {
       const poses = await this.detector.estimatePoses(source, { flipHorizontal: false });
+      return poses?.[0]?.keypoints ?? null;
+    } catch { return null; }
+  }
+
+  async detectP2(source) {
+    if (!this.detector2) return null;
+    try {
+      const poses = await this.detector2.estimatePoses(source, { flipHorizontal: false });
       return poses?.[0]?.keypoints ?? null;
     } catch { return null; }
   }

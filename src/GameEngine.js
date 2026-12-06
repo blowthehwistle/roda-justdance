@@ -111,6 +111,8 @@ export default class GameEngine {
       : { facingMode: 'user', width: 640, height: 480 },
       audio: false };
     this.p2VideoEl = await this._startCam(constraints, 'player-video-2', '_webcamStream2');
+    // P2 전용 detector 준비 (P1과 동시 호출 충돌 방지)
+    if (this.p2VideoEl) await this.poseDetector.initDetector2();
     return !!this.p2VideoEl;
   }
 
@@ -188,11 +190,10 @@ export default class GameEngine {
 
       if (this.playerVideoEl?.readyState >= 2) {
         if (this.mode === '2p' && this.p2VideoEl) {
-          // 듀얼 카메라: 각자 SINGLEPOSE
-          const [r1, r2] = await Promise.all([
-            this.poseDetector.detect(this.playerVideoEl),
-            this.p2VideoEl.readyState >= 2 ? this.poseDetector.detect(this.p2VideoEl) : Promise.resolve(null),
-          ]);
+          // 듀얼 카메라: 각자 별도 detector (동시 호출 시 내부 state 충돌 방지)
+          const r1 = await this.poseDetector.detect(this.playerVideoEl);
+          const r2 = this.p2VideoEl.readyState >= 2
+            ? await this.poseDetector.detectP2(this.p2VideoEl) : null;
           updateBuffer(this.p1, r1, this.playerVideoEl);
           updateBuffer(this.p2, r2, this.p2VideoEl);
         } else if (this.mode === '2p') {
