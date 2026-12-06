@@ -1,7 +1,7 @@
 import { comparePoses, getPoseAtTime, scaleKpsToCanvas } from './PoseMath.js';
 
 const EVAL_INTERVAL = 600;
-const PLAYER_BUFFER_SEC = 1.5;
+const PLAYER_BUFFER_SEC = 0.8; // 1.5 → 0.8: 타이밍 더 엄격하게
 const SMOOTH_ALPHA = 0.35; // EMA: 낮을수록 부드럽지만 약간 늦음
 
 function smoothKps(prev, next) {
@@ -17,9 +17,9 @@ function smoothKps(prev, next) {
 }
 
 const DIFFICULTY_CONFIG = {
-  '하': { perfect: 0.50, great: 0.30, good: 0.15, label: '하 · 쉬움' },
-  '중': { perfect: 0.72, great: 0.45, good: 0.25, label: '중 · 보통' },
-  '상': { perfect: 0.85, great: 0.65, good: 0.40, label: '상 · 어려움' },
+  '하': { perfect: 0.70, great: 0.50, good: 0.30, label: '하 · 쉬움' },
+  '중': { perfect: 0.80, great: 0.62, good: 0.42, label: '중 · 보통' },
+  '상': { perfect: 0.88, great: 0.72, good: 0.52, label: '상 · 어려움' },
 };
 
 function makePlayerState() {

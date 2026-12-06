@@ -657,7 +657,7 @@ class App {
     const cams = devices.filter(d => d.kind === 'videoinput');
 
     if (cams.length < 2) {
-      alert(`카메라가 ${cams.length}개 감지됐습니다.\niPhone을 Mac에 연결하면 Continuity Camera로 자동 인식돼요.\n\n지금은 한 화면에 두 사람이 같이 서는 방식으로 진행합니다.`);
+      alert(`카메라가 ${cams.length}개만 감지됐습니다.\n\n💡 2인 모드는 카메라 2개가 필요해요:\n• PC: 웹캠 2개 연결\n• Mac: iPhone을 연결하면 Continuity Camera로 인식\n• 갤럭시/아이폰: 전면·후면 동시 사용 불가 (한 기기로는 1인 모드만 가능)\n\n지금은 카메라 1개로 두 사람이 같이 서는 방식으로 진행합니다.`);
       this._p1CamId = undefined;
       this._p2CamId = undefined;
       await this.startGame(this.activeRoutineId, this._pendingDifficulty);
