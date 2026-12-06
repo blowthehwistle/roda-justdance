@@ -1,14 +1,20 @@
 import { comparePoses, getPoseAtTime, scaleKpsToCanvas } from './PoseMath.js';
 
 const EVAL_INTERVAL = 600;
-const PLAYER_BUFFER_SEC = 0.8; // 1.5 → 0.8: 타이밍 더 엄격하게
-const SMOOTH_ALPHA = 0.35; // EMA: 낮을수록 부드럽지만 약간 늦음
+const EVAL_GRACE_SEC = 2.0; // 시작 후 이 시간 동안은 점수 계산 안 함
+const PLAYER_BUFFER_SEC = 0.8;
+const SMOOTH_ALPHA = 0.18; // 낮을수록 부드럽고 늦음 (0.35→0.18, 모바일 흔들림 대응)
+const MAX_JUMP_PX = 80;    // 한 프레임에 이 이상 튀면 이전 위치 유지 (outlier 제거)
 
 function smoothKps(prev, next) {
   if (!prev || !next) return next;
   return next.map((kp, i) => {
     const p = prev[i];
     if (!p) return kp;
+    const dx = kp.x - p.x, dy = kp.y - p.y;
+    if (Math.sqrt(dx * dx + dy * dy) > MAX_JUMP_PX) {
+      return { ...kp, x: p.x, y: p.y }; // 급격한 이탈 무시
+    }
     return { ...kp,
       x: p.x * (1 - SMOOTH_ALPHA) + kp.x * SMOOTH_ALPHA,
       y: p.y * (1 - SMOOTH_ALPHA) + kp.y * SMOOTH_ALPHA,
@@ -198,7 +204,7 @@ export default class GameEngine {
       }
 
       const elapsed = currentTime * 1000 - this.lastEvalTime;
-      if (elapsed >= EVAL_INTERVAL) {
+      if (elapsed >= EVAL_INTERVAL && currentTime >= EVAL_GRACE_SEC) {
         const cfg = DIFFICULTY_CONFIG[this.difficulty] || DIFFICULTY_CONFIG['중'];
         this._applyScore(this.p1, this._getBestFromBuffer(this.p1, this.currentRefKps), cfg);
         if (this.mode === '2p') {
