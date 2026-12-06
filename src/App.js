@@ -3,6 +3,7 @@ import GameEngine from './GameEngine.js';
 import GameRenderer from './GameRenderer.js';
 import { scaleKpsToCanvas } from './PoseMath.js';
 import { saveRoutine, saveRoutineAudio, getRoutineList, getRoutine, getAudio, deleteRoutine, updateRoutineDifficulty, exportRoutinePoses, importRoutineFromJson } from './db.js';
+import { extractAudioTrack, blobToBase64, base64ToBlob } from './audioUtils.js';
 
 const $ = id => document.getElementById(id);
 const formatTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -128,7 +129,7 @@ class App {
       if (e.target === $('modal-routines')) $('modal-routines').classList.add('hidden');
     });
 
-    // 내보내기: 루틴별 포즈(.rjd) + 영상(.mp4) 순차 다운로드 (base64 없음)
+    // 내보내기: 루틴별 포즈+오디오를 .rjd 하나에 (오디오 base64, ~15MB — OOM 없음)
     $('btn-export-routines').addEventListener('click', async () => {
       const list = await getRoutineList();
       if (list.length === 0) { alert('내보낼 루틴이 없습니다.'); return; }
@@ -137,21 +138,31 @@ class App {
       try {
         for (let i = 0; i < list.length; i++) {
           const r = list[i];
-          this._showToast(`내보내기 ${i + 1}/${list.length}: ${r.name}`);
+          this._showToast(`내보내기 ${i + 1}/${list.length}: ${r.name} (오디오 인코딩 중...)`);
 
-          // 1. 포즈 JSON 다운로드 (가볍고 빠름)
-          const posesData = await exportRoutinePoses(r.id);
-          const jsonBlob  = new Blob([JSON.stringify(posesData)], { type: 'application/json' });
+          const posesData  = await exportRoutinePoses(r.id);
+          let   audioBlob  = await getAudio(r.id);
+          if (audioBlob) {
+            // 30MB 초과 = 아직 원본 영상 — 오디오만 먼저 추출
+            if (audioBlob.size > 30 * 1024 * 1024) {
+              this._showToast(`내보내기 ${i + 1}/${list.length}: ${r.name} — 오디오 추출 중...`, 300000);
+              try {
+                const extracted = await extractAudioTrack(audioBlob, (cur, dur) => {
+                  if (dur > 0) this._showToast(`${r.name} 오디오 추출 중... ${Math.floor(cur)}/${Math.floor(dur)}초`, 300000);
+                });
+                if (extracted) audioBlob = extracted;
+              } catch { /* 추출 실패 시 오디오 없이 내보냄 */ audioBlob = null; }
+            }
+            if (audioBlob) {
+              this._showToast(`내보내기 ${i + 1}/${list.length}: ${r.name} — 인코딩 중...`);
+              posesData.audioBase64 = await blobToBase64(audioBlob);
+              posesData.version = 3;
+            }
+          }
+          const jsonBlob = new Blob([JSON.stringify(posesData)], { type: 'application/json' });
           this._download(jsonBlob, `${r.name}.rjd`);
 
-          // 2. 영상 blob 직접 다운로드 (base64 변환 없음)
-          const videoBlob = await getAudio(r.id);
-          if (videoBlob) {
-            await new Promise(r => setTimeout(r, 300)); // 연속 다운로드 간격
-            this._download(videoBlob, `${r.name}-video.mp4`);
-          }
-
-          await new Promise(r => setTimeout(r, 400));
+          await new Promise(resolve => setTimeout(resolve, 400));
         }
         this._showToast(`✓ ${list.length}개 루틴 내보내기 완료!`, 4000);
       } catch (err) {
@@ -162,7 +173,7 @@ class App {
       }
     });
 
-    // 가져오기: .rjd 파일 선택 → 루틴 생성, 영상은 별도 연결
+    // 가져오기: .rjd 파일 선택 → 루틴+오디오 복원
     $('btn-import-routines').addEventListener('click', () => {
       $('input-import-file').click();
     });
@@ -177,11 +188,15 @@ class App {
         for (const file of files) {
           const text = await file.text();
           const data = JSON.parse(text);
-          await importRoutineFromJson(data);
+          const newId = await importRoutineFromJson(data);
+          if (data.audioBase64) {
+            const audioBlob = await base64ToBlob(data.audioBase64);
+            await saveRoutineAudio(newId, audioBlob);
+          }
           count++;
         }
         await this.refreshHomeScreen();
-        this._showToast(`✓ ${count}개 루틴 가져오기 완료! 영상은 루틴 카드에서 연결하세요.`, 5000);
+        this._showToast(`✓ ${count}개 루틴 가져오기 완료!`, 4000);
       } catch (err) {
         alert('가져오기 오류: ' + err.message);
       } finally {
@@ -282,11 +297,18 @@ class App {
         input.onchange = async () => {
           const file = input.files[0];
           if (!file) return;
-          btn.textContent = '저장 중...';
+          btn.textContent = '추출 중...';
           btn.setAttribute('disabled', '');
-          this._showToast('영상 연결 중...');
-          await saveRoutineAudio(id, file);
-          this._showToast('✓ 영상 연결 완료!', 3000);
+          this._showToast('오디오 추출 중... (곡 길이만큼 소요)', 300000);
+          try {
+            const audioBlob = await extractAudioTrack(file, (cur, dur) => {
+              if (dur > 0) this._showToast(`오디오 추출 중... ${Math.floor(cur)}/${Math.floor(dur)}초`, 300000);
+            });
+            await saveRoutineAudio(id, audioBlob || file);
+            this._showToast('✓ 오디오 연결 완료!', 3000);
+          } catch (err) {
+            this._showToast(`⚠ 오류: ${err.message}`, 4000);
+          }
           await this.refreshHomeScreen();
         };
         input.click();
@@ -456,13 +478,22 @@ class App {
         this.showScreen('home');
         await this.refreshHomeScreen();
 
-        // 3. 영상 blob은 백그라운드에서 비동기 저장 (대용량도 UI 안 막음)
+        // 3. 오디오 트랙만 추출해서 저장 (백그라운드, 메모리 안전)
         if (this.editorVideoFile) {
-          const sizeMB = (this.editorVideoFile.size / 1024 / 1024).toFixed(0);
-          this._showToast(`영상 저장 중... (${sizeMB}MB, 잠시 기다려주세요)`);
-          saveRoutineAudio(id, this.editorVideoFile)
-            .then(() => this._showToast('✓ 영상 저장 완료!'))
-            .catch(err => this._showToast(`⚠ 영상 저장 실패: ${err.message}`));
+          const vidFile = this.editorVideoFile;
+          this._showToast('오디오 추출 중... (곡 길이만큼 소요)', 120000);
+          extractAudioTrack(vidFile, (cur, dur) => {
+            if (dur > 0) this._showToast(`오디오 추출 중... ${Math.floor(cur)}/${Math.floor(dur)}초`, 120000);
+          }).then(async audioBlob => {
+            if (audioBlob) {
+              await saveRoutineAudio(id, audioBlob);
+              this._showToast('✓ 오디오 저장 완료!', 3000);
+            } else {
+              this._showToast('⚠ 오디오 없음 (영상에 소리가 없을 수 있어요)', 4000);
+            }
+          }).catch(err => {
+            this._showToast(`⚠ 오디오 저장 실패: ${err.message}`, 4000);
+          });
         }
       } catch (err) {
         alert('저장 중 오류: ' + err.message);
