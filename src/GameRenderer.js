@@ -27,21 +27,6 @@ export default class GameRenderer {
     }
   }
 
-  // 비디오를 canvas에 그릴 때 세로(portrait) 스트림이면 90° CW 회전 + 미러
-  _drawVideo(ctx, videoEl, w, h) {
-    const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
-    if (vh > vw) {
-      // Portrait stream → 90° CW 회전해서 가로로 채움
-      ctx.translate(w / 2, h / 2);
-      ctx.rotate(Math.PI / 2);
-      ctx.scale(-1, 1); // 전면 카메라 미러
-      ctx.drawImage(videoEl, -h / 2, -w / 2, h, w);
-    } else {
-      ctx.scale(-1, 1);
-      ctx.drawImage(videoEl, -w, 0, w, h);
-    }
-  }
-
   drawRef(kps, poseScore) {
     const c = this.refCanvas, ctx = this.rCtx;
     const w = c.width, h = c.height;
@@ -87,7 +72,8 @@ export default class GameRenderer {
 
     if (videoEl?.readyState >= 2) {
       ctx.save();
-      this._drawVideo(ctx, videoEl, w, h);
+      ctx.scale(-1, 1);
+      ctx.drawImage(videoEl, -w, 0, w, h);
       ctx.restore();
       ctx.fillStyle = 'rgba(5,5,8,0.35)';
       ctx.fillRect(0, 0, w, h);
@@ -138,7 +124,8 @@ export default class GameRenderer {
 
     if (videoEl?.readyState >= 2) {
       ctx.save();
-      this._drawVideo(ctx, videoEl, w, h);
+      ctx.scale(-1, 1);
+      ctx.drawImage(videoEl, -w, 0, w, h);
       ctx.restore();
       ctx.fillStyle = 'rgba(10,5,5,0.35)';
       ctx.fillRect(0, 0, w, h);

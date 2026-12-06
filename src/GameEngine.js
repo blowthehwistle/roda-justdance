@@ -180,17 +180,7 @@ export default class GameEngine {
       const updateBuffer = (state, kps, videoEl) => {
         if (!kps) return;
         const sw = videoEl?.videoWidth || 640, sh = videoEl?.videoHeight || 480;
-        let raw;
-        if (sh > sw) {
-          // 세로(portrait) 스트림: 90° CW 회전해서 가로 좌표계로 변환
-          raw = kps.map(kp => ({
-            ...kp,
-            x: ((sh - kp.y) / sh) * 640,
-            y: (kp.x / sw) * 480,
-          }));
-        } else {
-          raw = scaleKpsToCanvas(kps, sw, sh, 640, 480);
-        }
+        const raw = scaleKpsToCanvas(kps, sw, sh, 640, 480);
         state.currentKps = smoothKps(state.currentKps, raw);
         state.buffer.push({ time: currentTime, kps: state.currentKps });
         state.buffer = state.buffer.filter(e => currentTime - e.time <= PLAYER_BUFFER_SEC);

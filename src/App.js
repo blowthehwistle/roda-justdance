@@ -712,6 +712,7 @@ class App {
       this.engine = new GameEngine(this.poseDetector);
     }
     this.engine.stop();
+    this.engine.reset(); // 점수/콤보 명시적 초기화
 
     // 2P 모드 준비
     const is2P = this.gameMode === '2p';
