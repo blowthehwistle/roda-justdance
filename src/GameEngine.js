@@ -3,7 +3,7 @@ import { comparePoses, getPoseAtTime, scaleKpsToCanvas } from './PoseMath.js';
 const EVAL_INTERVAL = 600;
 const EVAL_GRACE_SEC = 2.0; // 시작 후 이 시간 동안은 점수 계산 안 함
 const PLAYER_BUFFER_SEC = 0.8;
-const SMOOTH_ALPHA = 0.28; // EMA: 낮을수록 부드럽지만 반응 느림
+const SMOOTH_ALPHA = 0.45; // EMA: 높을수록 반응 빠름 (0.28→0.45)
 
 function smoothKps(prev, next) {
   if (!prev || !next) return next;
