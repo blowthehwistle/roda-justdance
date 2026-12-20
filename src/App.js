@@ -280,6 +280,13 @@ class App {
 
   async refreshHomeScreen() {
     const routines = await getRoutineList();
+    // 연도 미지정 루틴은 곡 제목으로 자동 분류해 저장
+    for (const r of routines) {
+      if (!r.year) {
+        const y = routineYear(r);
+        if (y) { r.year = y; await updateRoutineYear(r.id, y); }
+      }
+    }
 
     // 난이도별 카운트 업데이트
     for (const key of ['2024', '2024,2025', '2024,2025,2026']) {
@@ -413,6 +420,7 @@ class App {
     this.editorProcessed = null;
     this.editorDifficulty = null;
     this.editorYear = null;
+    this._yearManual = false;
     document.querySelectorAll('.editor-year-btn').forEach(b => b.classList.remove('selected'));
     $('input-routine-name').value = '';
     $('video-preview-wrap').classList.add('hidden');
@@ -456,7 +464,15 @@ class App {
     });
 
     // 이름 입력 시 다음 버튼 활성화 체크
-    $('input-routine-name').addEventListener('input', () => this._checkInfoReady());
+    $('input-routine-name').addEventListener('input', () => {
+      this._checkInfoReady();
+      if (!this._yearManual) {
+        const y = routineYear({ name: $('input-routine-name').value });
+        this.editorYear = y;
+        document.querySelectorAll('.editor-year-btn').forEach(b =>
+          b.classList.toggle('selected', Number(b.dataset.eyear) === y));
+      }
+    });
 
     // 에디터 난이도 버튼
     document.querySelectorAll('.editor-diff-btn:not(.editor-year-btn)').forEach(btn => {
@@ -472,6 +488,7 @@ class App {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.editor-year-btn').forEach(b => b.classList.remove('selected'));
         btn.classList.add('selected');
+        this._yearManual = true;
         this.editorYear = Number(btn.dataset.eyear);
       });
     });
