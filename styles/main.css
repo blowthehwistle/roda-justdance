@@ -977,3 +977,11 @@ html, body {
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: var(--bg); }
 ::-webkit-scrollbar-thumb { background: #333355; border-radius: 3px; }
+
+/* ===== HOME: YEAR STEP ===== */
+.home-step { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; }
+.home-step.hidden { display: none; }
+.hdc-year:hover { border-color: var(--accent2); box-shadow: 0 0 20px rgba(0,229,255,0.25); }
+.hdc-year .hdc-name { font-size: 1.6rem; }
+.editor-year-btn.selected { border-color: var(--accent2); background: rgba(0,229,255,0.12); color: var(--accent2); }
+.year-edit-btn { border-color: #555577; }

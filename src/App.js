@@ -2,8 +2,25 @@ import PoseDetector from './PoseDetector.js';
 import GameEngine from './GameEngine.js';
 import GameRenderer from './GameRenderer.js';
 import { scaleKpsToCanvas } from './PoseMath.js';
-import { saveRoutine, saveRoutineAudio, getRoutineList, getRoutine, getAudio, deleteRoutine, updateRoutineDifficulty, exportRoutinePoses, importRoutineFromJson } from './db.js';
+import { saveRoutine, saveRoutineAudio, getRoutineList, getRoutine, getAudio, deleteRoutine, updateRoutineDifficulty, updateRoutineYear, exportRoutinePoses, importRoutineFromJson } from './db.js';
 import { extractAudioTrack, blobToBase64, base64ToBlob } from './audioUtils.js';
+
+// 연도별 곡 목록 (이름으로 연도 자동 추정용)
+const YEAR_SONGS = {
+  2024: ['여름여름해', 'Airplane', '풍선'],
+  2025: ['기쁜소리로 함께 외쳐라', '그분께로 한걸음씩', '축제'],
+  2026: ['꽃봉오리', '세상의 빛', 'Ya!'],
+};
+const normName = s => String(s).toLowerCase().replace(/\s+/g, '');
+function routineYear(r) {
+  if (r.year) return r.year;
+  const n = normName(r.name);
+  for (const [y, songs] of Object.entries(YEAR_SONGS)) {
+    if (songs.some(s => n.includes(normName(s)))) return Number(y);
+  }
+  return null; // 미지정 → 모든 범위에 포함
+}
+const inYears = (r, years) => { const y = routineYear(r); return y === null || years.includes(y); };
 
 const $ = id => document.getElementById(id);
 const formatTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -77,6 +94,8 @@ class App {
     // Active routine for game
     this.activeRoutineId = null;
     this.activeDifficulty = '중';
+    this.activeYears = [2024, 2025, 2026];
+    this.editorYear = null;
     this.gameMode = '1p'; // '1p' | '2p'
     this._lastP1FeedbackTs = 0;
     this._lastP2FeedbackTs = 0;
@@ -214,12 +233,29 @@ class App {
       });
     });
 
+    // 연도 범위 선택 → 난이도 단계
+    document.querySelectorAll('.hdc-year').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.activeYears = btn.dataset.years.split(',').map(Number);
+        $('home-year-label').textContent = this.activeYears.map(y => String(y).slice(2)).join('+');
+        $('home-step-year').classList.add('hidden');
+        $('home-step-diff').classList.remove('hidden');
+        this.refreshHomeScreen();
+      });
+    });
+    $('btn-year-back').addEventListener('click', () => this.showYearStep());
+
     // 난이도 카드 클릭 → 슬롯 화면으로
-    document.querySelectorAll('.hdc').forEach(btn => {
+    document.querySelectorAll('.hdc:not(.hdc-year)').forEach(btn => {
       btn.addEventListener('click', () => {
         this.showDifficultyScreen(btn.dataset.diff);
       });
     });
+  }
+
+  showYearStep() {
+    $('home-step-diff').classList.add('hidden');
+    $('home-step-year').classList.remove('hidden');
   }
 
   _download(blob, filename) {
@@ -246,8 +282,12 @@ class App {
     const routines = await getRoutineList();
 
     // 난이도별 카운트 업데이트
+    for (const key of ['2024', '2024,2025', '2024,2025,2026']) {
+      const ys = key.split(',').map(Number);
+      $(`home-ycount-${key}`).textContent = `${routines.filter(r => inYears(r, ys)).length}곡`;
+    }
     const counts = { '하': 0, '중': 0, '상': 0 };
-    for (const r of routines) {
+    for (const r of routines.filter(r => inYears(r, this.activeYears))) {
       const d = r.difficulty || '중';
       if (counts[d] !== undefined) counts[d]++;
     }
@@ -279,6 +319,7 @@ class App {
         </div>
         <div class="routine-actions">
           ${noAudio ? `<button class="btn btn-link-video btn-sm" data-link="${r.id}">📎 영상 연결</button>` : ''}
+          <button class="btn btn-sm year-edit-btn" data-yid="${r.id}" data-year="${routineYear(r) || ''}" title="클릭해서 연도 변경">${routineYear(r) || '연도?'}</button>
           <button class="btn btn-sm diff-edit-btn diff-edit-${DIFF_STYLE[diff]}"
             data-id="${r.id}" data-diff="${diff}" title="클릭해서 난이도 변경">
             ${DIFF_LABEL[diff]}
@@ -312,6 +353,18 @@ class App {
           await this.refreshHomeScreen();
         };
         input.click();
+      });
+    });
+
+    container.querySelectorAll('.year-edit-btn').forEach(btn => {
+      btn.addEventListener('click', async e => {
+        e.stopPropagation();
+        const cur = Number(btn.dataset.year) || 0;
+        const next = cur === 2024 ? 2025 : cur === 2025 ? 2026 : 2024;
+        await updateRoutineYear(parseInt(btn.dataset.yid), next);
+        btn.dataset.year = next;
+        btn.textContent = next;
+        await this.refreshHomeScreen();
       });
     });
 
@@ -359,6 +412,8 @@ class App {
     this.editorVideoFile = null;
     this.editorProcessed = null;
     this.editorDifficulty = null;
+    this.editorYear = null;
+    document.querySelectorAll('.editor-year-btn').forEach(b => b.classList.remove('selected'));
     $('input-routine-name').value = '';
     $('video-preview-wrap').classList.add('hidden');
     $('drop-video').classList.remove('hidden');
@@ -369,7 +424,7 @@ class App {
     $('process-fill').style.width = '0%';
     $('process-msg').textContent = '준비 중...';
     // 에디터 난이도 버튼 초기화
-    document.querySelectorAll('.editor-diff-btn').forEach(b => b.classList.remove('selected'));
+    document.querySelectorAll('.editor-diff-btn:not(.editor-year-btn)').forEach(b => b.classList.remove('selected'));
     this.showEditorStep('info');
   }
 
@@ -404,12 +459,20 @@ class App {
     $('input-routine-name').addEventListener('input', () => this._checkInfoReady());
 
     // 에디터 난이도 버튼
-    document.querySelectorAll('.editor-diff-btn').forEach(btn => {
+    document.querySelectorAll('.editor-diff-btn:not(.editor-year-btn)').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.editor-diff-btn').forEach(b => b.classList.remove('selected'));
+        document.querySelectorAll('.editor-diff-btn:not(.editor-year-btn)').forEach(b => b.classList.remove('selected'));
         btn.classList.add('selected');
         this.editorDifficulty = btn.dataset.ediff;
         this._checkInfoReady();
+      });
+    });
+
+    document.querySelectorAll('.editor-year-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.editor-year-btn').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        this.editorYear = Number(btn.dataset.eyear);
       });
     });
 
@@ -468,6 +531,7 @@ class App {
         const id = await saveRoutine({
           name:      $('input-routine-name').value.trim(),
           difficulty: this.editorDifficulty || '중',
+          year:      this.editorYear,
           duration:  this.editorProcessed.duration,
           srcWidth:  this.editorProcessed.srcWidth,
           srcHeight: this.editorProcessed.srcHeight,
@@ -539,7 +603,7 @@ class App {
   // difficulty: '하' | '중' | '상'
   async showDifficultyScreen(difficulty) {
     const routines = await getRoutineList();
-    const matching = routines.filter(r => (r.difficulty || '중') === difficulty);
+    const matching = routines.filter(r => (r.difficulty || '중') === difficulty && inYears(r, this.activeYears));
 
     if (matching.length === 0) {
       alert(`${difficulty === '하' ? '😊 하(쉬움)' : difficulty === '상' ? '🔥 상(어려움)' : '🎵 중(보통)'} 난이도 루틴이 없습니다.\n먼저 루틴을 추가해주세요!`);

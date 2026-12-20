@@ -41,6 +41,7 @@ export async function saveRoutine(routineData) {
   const routine = {
     name:       routineData.name,
     difficulty: routineData.difficulty || '중',
+    year:       routineData.year || null,
     duration:   routineData.duration,
     frameCount: routineData.poses.length,
     poses:      routineData.poses,
@@ -83,6 +84,7 @@ export async function getRoutineList() {
         id:         r.id,
         name:       r.name,
         difficulty: r.difficulty || '중',
+        year:       r.year || null,
         duration:   r.duration,
         frameCount: r.frameCount,
         createdAt:  r.createdAt,
@@ -123,6 +125,20 @@ export async function updateRoutineDifficulty(id, difficulty) {
   });
 }
 
+export async function updateRoutineYear(id, year) {
+  await openDB();
+  return txOp('routines', 'readwrite', (store, resolve, reject) => {
+    const getReq = store.get(id);
+    getReq.onsuccess = e => {
+      const routine = e.target.result;
+      if (!routine) { reject(new Error('루틴을 찾을 수 없습니다')); return; }
+      routine.year = year;
+      const putReq = store.put(routine);
+      putReq.onsuccess = () => resolve();
+    };
+  });
+}
+
 // 루틴별 포즈 데이터만 내보내기 (영상 제외 — 별도 다운로드)
 export async function exportRoutinePoses(routineId) {
   await openDB();
@@ -142,7 +158,7 @@ export async function importRoutineFromJson(data) {
   if (!data?.routine) throw new Error('올바른 루틴 파일이 아닙니다 (.rjd)');
   const r = data.routine;
   return saveRoutine({
-    name: r.name, difficulty: r.difficulty,
+    name: r.name, difficulty: r.difficulty, year: r.year,
     duration: r.duration, poses: r.poses,
     srcWidth: r.srcWidth, srcHeight: r.srcHeight,
   });
