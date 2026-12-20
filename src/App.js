@@ -196,6 +196,7 @@ class App {
     $('btn-import-routines').addEventListener('click', () => {
       $('input-import-file').click();
     });
+    $('btn-home-import').addEventListener('click', () => $('input-import-file').click());
     $('input-import-file').addEventListener('change', async e => {
       const files = Array.from(e.target.files);
       if (!files.length) return;
@@ -203,19 +204,31 @@ class App {
       $('btn-import-routines').textContent = '📥 가져오는 중...';
       $('btn-import-routines').setAttribute('disabled', '');
       try {
-        let count = 0;
-        for (const file of files) {
-          const text = await file.text();
-          const data = JSON.parse(text);
-          const newId = await importRoutineFromJson(data);
-          if (data.audioBase64) {
-            const audioBlob = await base64ToBlob(data.audioBase64);
-            await saveRoutineAudio(newId, audioBlob);
+        const existing = new Set((await getRoutineList()).map(r => r.name));
+        let count = 0, skipped = 0;
+        const failed = [];
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          this._showToast(`가져오기 ${i + 1}/${files.length}: ${file.name}`, 60000);
+          try {
+            const data = JSON.parse(await file.text());
+            if (data?.routine?.name && existing.has(data.routine.name)) { skipped++; continue; }
+            const newId = await importRoutineFromJson(data);
+            if (data.routine?.name) existing.add(data.routine.name);
+            if (data.audioBase64) {
+              const audioBlob = await base64ToBlob(data.audioBase64);
+              await saveRoutineAudio(newId, audioBlob);
+            }
+            count++;
+          } catch (err) {
+            failed.push(file.name);
           }
-          count++;
         }
         await this.refreshHomeScreen();
-        this._showToast(`✓ ${count}개 루틴 가져오기 완료!`, 4000);
+        let msg = `✓ ${count}개 루틴 가져오기 완료!`;
+        if (skipped) msg += ` (이미 있는 ${skipped}개 건너뜀)`;
+        if (failed.length) msg += ` · 실패: ${failed.join(', ')}`;
+        this._showToast(msg, 8000);
       } catch (err) {
         alert('가져오기 오류: ' + err.message);
       } finally {
