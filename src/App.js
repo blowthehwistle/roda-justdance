@@ -3,6 +3,7 @@ import GameEngine from './GameEngine.js';
 import GameRenderer from './GameRenderer.js';
 import { scaleKpsToCanvas } from './PoseMath.js';
 import { saveRoutine, saveRoutineAudio, getRoutineList, getRoutine, getAudio, deleteRoutine, updateRoutineDifficulty, updateRoutineYear, exportRoutinePoses, importRoutineFromJson } from './db.js';
+import { createZip, readZip } from './zipUtils.js';
 import { extractAudioTrack, blobToBase64, base64ToBlob } from './audioUtils.js';
 
 // 연도별 곡 목록 (이름으로 연도 자동 추정용)
@@ -155,6 +156,8 @@ class App {
       $('btn-export-routines').textContent = '📤 내보내는 중...';
       $('btn-export-routines').setAttribute('disabled', '');
       try {
+        const zipFiles = [];
+        const usedNames = new Set();
         for (let i = 0; i < list.length; i++) {
           const r = list[i];
           this._showToast(`내보내기 ${i + 1}/${list.length}: ${r.name} (오디오 인코딩 중...)`);
@@ -179,11 +182,15 @@ class App {
             }
           }
           const jsonBlob = new Blob([JSON.stringify(posesData)], { type: 'application/json' });
-          this._download(jsonBlob, `${r.name}.rjd`);
-
-          await new Promise(resolve => setTimeout(resolve, 400));
+          let fname = `${r.name.replace(/[\\/:*?"<>|]/g, '_')}.rjd`;
+          for (let k = 2; usedNames.has(fname); k++) fname = `${r.name.replace(/[\\/:*?"<>|]/g, '_')} (${k}).rjd`;
+          usedNames.add(fname);
+          zipFiles.push({ name: fname, blob: jsonBlob });
         }
-        this._showToast(`✓ ${list.length}개 루틴 내보내기 완료!`, 4000);
+        this._showToast('ZIP 만드는 중...', 60000);
+        const zipBlob = await createZip(zipFiles);
+        this._download(zipBlob, `루틴_${new Date().toISOString().slice(0, 10)}.zip`);
+        this._showToast(`✓ ${list.length}개 루틴을 ZIP 하나로 내보냈습니다!`, 4000);
       } catch (err) {
         alert('내보내기 오류: ' + err.message);
       } finally {
@@ -198,9 +205,20 @@ class App {
     });
     $('btn-home-import').addEventListener('click', () => $('input-import-file').click());
     $('input-import-file').addEventListener('change', async e => {
-      const files = Array.from(e.target.files);
+      let files = Array.from(e.target.files);
       if (!files.length) return;
       e.target.value = '';
+      try {
+        const expanded = [];
+        for (const f of files) {
+          if (/\.zip$/i.test(f.name)) {
+            for (const z of await readZip(f)) {
+              if (/\.(rjd|json)$/i.test(z.name)) expanded.push(new File([z.blob], z.name.split('/').pop()));
+            }
+          } else expanded.push(f);
+        }
+        files = expanded;
+      } catch (err) { alert('ZIP 읽기 오류: ' + err.message); return; }
       $('btn-import-routines').textContent = '📥 가져오는 중...';
       $('btn-import-routines').setAttribute('disabled', '');
       try {
