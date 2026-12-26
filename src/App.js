@@ -163,6 +163,8 @@ class App {
           this._showToast(`내보내기 ${i + 1}/${list.length}: ${r.name} (오디오 인코딩 중...)`);
 
           const posesData  = await exportRoutinePoses(r.id);
+          posesData.routine.year = routineYear(r) || posesData.routine.year || null;
+          posesData.routine.difficulty = r.difficulty || '중';
           let   audioBlob  = await getAudio(r.id);
           if (audioBlob) {
             // 30MB 초과 = 아직 원본 영상 — 오디오만 먼저 추출
@@ -222,7 +224,7 @@ class App {
       $('btn-import-routines').textContent = '📥 가져오는 중...';
       $('btn-import-routines').setAttribute('disabled', '');
       try {
-        const existing = new Set((await getRoutineList()).map(r => r.name));
+        const existing = new Map((await getRoutineList()).map(r => [r.name, r]));
         let count = 0, skipped = 0;
         const failed = [];
         for (let i = 0; i < files.length; i++) {
@@ -230,9 +232,17 @@ class App {
           this._showToast(`가져오기 ${i + 1}/${files.length}: ${file.name}`, 60000);
           try {
             const data = JSON.parse(await file.text());
-            if (data?.routine?.name && existing.has(data.routine.name)) { skipped++; continue; }
+            const rt = data?.routine;
+            if (rt) rt.year = routineYear(rt);   // 파일에 연도 있으면 그대로, 없으면 제목으로 추정
+            const dup = rt?.name && existing.get(rt.name);
+            if (dup) {
+              // 이미 있는 루틴: 연도/난이도만 파일 기준으로 갱신
+              if (rt.year && dup.year !== rt.year) await updateRoutineYear(dup.id, rt.year);
+              if (rt.difficulty && dup.difficulty !== rt.difficulty) await updateRoutineDifficulty(dup.id, rt.difficulty);
+              skipped++; continue;
+            }
             const newId = await importRoutineFromJson(data);
-            if (data.routine?.name) existing.add(data.routine.name);
+            if (rt?.name) existing.set(rt.name, { id: newId, ...rt });
             if (data.audioBase64) {
               const audioBlob = await base64ToBlob(data.audioBase64);
               await saveRoutineAudio(newId, audioBlob);
@@ -244,7 +254,7 @@ class App {
         }
         await this.refreshHomeScreen();
         let msg = `✓ ${count}개 루틴 가져오기 완료!`;
-        if (skipped) msg += ` (이미 있는 ${skipped}개 건너뜀)`;
+        if (skipped) msg += ` (이미 있는 ${skipped}개는 연도·난이도만 갱신)`;
         if (failed.length) msg += ` · 실패: ${failed.join(', ')}`;
         this._showToast(msg, 8000);
       } catch (err) {
