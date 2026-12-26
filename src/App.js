@@ -224,7 +224,14 @@ class App {
       $('btn-import-routines').textContent = '📥 가져오는 중...';
       $('btn-import-routines').setAttribute('disabled', '');
       try {
-        const existing = new Map((await getRoutineList()).map(r => [r.name, r]));
+        const key = n => normName(n);
+        const existing = new Map();           // 정규화된 이름 → 루틴 배열
+        for (const r of await getRoutineList()) {
+          const k = key(r.name);
+          if (!existing.has(k)) existing.set(k, []);
+          existing.get(k).push(r);
+        }
+        let removedDup = 0;
         let count = 0, skipped = 0;
         const failed = [];
         for (let i = 0; i < files.length; i++) {
@@ -234,15 +241,19 @@ class App {
             const data = JSON.parse(await file.text());
             const rt = data?.routine;
             if (rt) rt.year = routineYear(rt);   // 파일에 연도 있으면 그대로, 없으면 제목으로 추정
-            const dup = rt?.name && existing.get(rt.name);
-            if (dup) {
-              // 이미 있는 루틴: 연도/난이도만 파일 기준으로 갱신
-              if (rt.year && dup.year !== rt.year) await updateRoutineYear(dup.id, rt.year);
-              if (rt.difficulty && dup.difficulty !== rt.difficulty) await updateRoutineDifficulty(dup.id, rt.difficulty);
+            const group = rt?.name ? existing.get(key(rt.name)) : null;
+            if (group && group.length) {
+              // 같은 곡이 이미 있음: 하나만 남기고(오디오 있는 것 우선) 나머지 중복 삭제, 연도·난이도는 파일 값으로
+              group.sort((x, y) => (y.audioReady === true) - (x.audioReady === true));
+              const [keep, ...extra] = group;
+              for (const x of extra) { await deleteRoutine(x.id); removedDup++; }
+              existing.set(key(rt.name), [keep]);
+              if (rt.year && keep.year !== rt.year) await updateRoutineYear(keep.id, rt.year);
+              if (rt.difficulty && keep.difficulty !== rt.difficulty) await updateRoutineDifficulty(keep.id, rt.difficulty);
               skipped++; continue;
             }
             const newId = await importRoutineFromJson(data);
-            if (rt?.name) existing.set(rt.name, { id: newId, ...rt });
+            if (rt?.name) existing.set(key(rt.name), [{ id: newId, ...rt, audioReady: !!data.audioBase64 }]);
             if (data.audioBase64) {
               const audioBlob = await base64ToBlob(data.audioBase64);
               await saveRoutineAudio(newId, audioBlob);
@@ -254,6 +265,7 @@ class App {
         }
         await this.refreshHomeScreen();
         let msg = `✓ ${count}개 루틴 가져오기 완료!`;
+        if (removedDup) msg += ` · 중복 ${removedDup}개 정리`;
         if (skipped) msg += ` (이미 있는 ${skipped}개는 연도·난이도만 갱신)`;
         if (failed.length) msg += ` · 실패: ${failed.join(', ')}`;
         this._showToast(msg, 8000);
