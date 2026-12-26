@@ -8,9 +8,9 @@ import { extractAudioTrack, blobToBase64, base64ToBlob } from './audioUtils.js';
 
 // 연도별 곡 목록 (이름으로 연도 자동 추정용)
 const YEAR_SONGS = {
-  2024: ['여름여름해', 'Airplane', '풍선'],
-  2025: ['기쁜소리로 함께 외쳐라', '그분께로 한걸음씩', '축제'],
-  2026: ['꽃봉오리', '세상의 빛', 'Ya!'],
+  2024: ['여름여름해', 'Airplane', '꽃봉오리'],
+  2025: ['기쁜소리로 함께 외쳐라', '그분께로 한걸음씩', '세상의 빛'],
+  2026: ['축제', '풍선', 'Ya!'],
 };
 const normName = s => String(s).toLowerCase().replace(/\s+/g, '');
 function routineYear(r) {
