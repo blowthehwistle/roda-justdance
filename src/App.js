@@ -342,7 +342,7 @@ class App {
     }
 
     // 난이도별 카운트 업데이트
-    for (const key of ['2024', '2024,2025', '2024,2025,2026']) {
+    for (const key of ['2026', '2025,2026', '2024,2025,2026']) {
       const ys = key.split(',').map(Number);
       $(`home-ycount-${key}`).textContent = `${routines.filter(r => inYears(r, ys)).length}곡`;
     }

@@ -70,10 +70,15 @@ export default class GameEngine {
   async load(routine, audioBlob) {
     this.routine = routine;
     this.audioEl = document.getElementById('game-audio');
+    // 이전 곡 오디오가 남아 재생되지 않도록 항상 먼저 비움
+    this.audioEl.pause();
+    if (this._audioUrl) { URL.revokeObjectURL(this._audioUrl); this._audioUrl = null; }
+    this.audioEl.removeAttribute('src');
+    this.audioEl.load();
     if (audioBlob) {
-      const url = URL.createObjectURL(audioBlob);
-      this.audioEl.src = url;
-      await new Promise(r => { this.audioEl.oncanplaythrough = r; this.audioEl.load(); });
+      this._audioUrl = URL.createObjectURL(audioBlob);
+      this.audioEl.src = this._audioUrl;
+      await new Promise(r => { this.audioEl.oncanplaythrough = r; this.audioEl.onerror = r; this.audioEl.load(); });
     }
   }
 
