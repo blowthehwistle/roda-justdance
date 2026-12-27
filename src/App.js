@@ -672,6 +672,17 @@ class App {
   // ===== DIFFICULTY / SLOT =====
   // difficulty: '하' | '중' | '상'
   async showDifficultyScreen(difficulty) {
+    // 더블탭 등으로 슬롯이 겹쳐 실행되면 화면에 뽑힌 곡과 실제 곡이 달라질 수 있어 막는다
+    if (this._slotBusy) return;
+    this._slotBusy = true;
+    try {
+      await this._runSlot(difficulty);
+    } finally {
+      this._slotBusy = false;
+    }
+  }
+
+  async _runSlot(difficulty) {
     const routines = await getRoutineList();
     const matching = routines.filter(r => (r.difficulty || '중') === difficulty && inYears(r, this.activeYears));
 
@@ -705,6 +716,7 @@ class App {
 
     this.activeRoutineId = chosen.id;
     this._pendingDifficulty = difficulty;
+    this._chosenName = chosen.name;
 
     if (this.gameMode === '2p') {
       await this.showCameraSelect();
@@ -814,14 +826,14 @@ class App {
 
     this.showScreen('camera-select');
 
-    await new Promise(resolve => {
+    const confirmed = await new Promise(resolve => {
       const onConfirm = () => {
         cleanup();
         this._p1CamId = $('select-cam-p1').value;
         this._p2CamId = $('select-cam-p2').value;
-        resolve();
+        resolve(true);
       };
-      const onBack = () => { cleanup(); this.showScreen('home'); };
+      const onBack = () => { cleanup(); this.showScreen('home'); resolve(false); };
       const cleanup = () => {
         $('btn-cam-confirm').removeEventListener('click', onConfirm);
         $('btn-cam-back').removeEventListener('click', onBack);
@@ -830,7 +842,7 @@ class App {
       $('btn-cam-back').addEventListener('click', onBack);
     });
 
-    if (this._p1CamId) {
+    if (confirmed && this._p1CamId) {
       await this.startGame(this.activeRoutineId, this._pendingDifficulty);
     }
   }
@@ -841,6 +853,7 @@ class App {
 
     const routine = await getRoutine(routineId);
     const audioBlob = await getAudio(routineId);
+    if (!routine) { alert('루틴을 불러오지 못했습니다.'); this.showScreen('home'); return; }
 
     if (!this.engine) {
       this.engine = new GameEngine(this.poseDetector);
